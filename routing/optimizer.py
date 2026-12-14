@@ -13,6 +13,10 @@ buy what we need to arrive. For a fixed route this greedy rule is optimal
 "First cheaper station ahead" is found for every station in one backwards pass
 with a monotonic stack, so the whole plan is O(n).
 
+A fuel reserve (never let the tank drop below X miles, like real drivers do) keeps
+the rule optimal: a tank of T miles with a reserve of R behaves exactly like a tank
+of T - R miles that may run down to zero. So we plan on that smaller "usable" tank.
+
 Pure Python, no Django: units are miles (of road, or of fuel in the tank) until
 the very end, where they are converted to gallons and dollars.
 """
@@ -59,12 +63,20 @@ def plan_fuel_stops(
     tank_range_miles: float = 500.0,
     mpg: float = 10.0,
     start_fuel_miles: float | None = None,
+    reserve_miles: float = 0.0,
 ) -> FuelPlan:
     """`stations` may be in any order; those outside [0, route_miles] are ignored.
-    `start_fuel_miles` defaults to a full tank."""
-    tank = tank_range_miles
-    fuel = tank if start_fuel_miles is None else min(max(start_fuel_miles, 0.0), tank)
-    start_fuel = fuel
+    `start_fuel_miles` defaults to a full tank. The tank never drops below
+    `reserve_miles`, and the vehicle arrives with at least that much left."""
+    start_fuel = tank_range_miles if start_fuel_miles is None else min(max(start_fuel_miles, 0.0), tank_range_miles)
+    if not 0 <= reserve_miles < tank_range_miles:
+        raise ValueError("reserve_miles must be between 0 and the tank range")
+    if start_fuel < reserve_miles - EPS:
+        raise NoFeasiblePlan("The starting fuel is below the required reserve.")
+
+    # Plan on the usable part of the tank only (see module docstring).
+    tank = tank_range_miles - reserve_miles
+    fuel = start_fuel - reserve_miles
 
     stops_on_route = sorted(
         (s for s in stations if -EPS <= s.mile <= route_miles + EPS), key=lambda s: s.mile
@@ -88,7 +100,7 @@ def plan_fuel_stops(
             gallons = buy / mpg
             plan.append(FuelStop(
                 station=station, mile=miles[i], price=prices[i], gallons=gallons,
-                cost=gallons * prices[i], fuel_on_arrival_gallons=fuel / mpg,
+                cost=gallons * prices[i], fuel_on_arrival_gallons=(fuel + reserve_miles) / mpg,
             ))
             fuel = target
 

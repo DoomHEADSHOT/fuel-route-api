@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuel route planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.4 system-ui, -apple-system, sans-serif; display: flex; height: 100vh; color: #1d1d1f; }
+    aside { width: 380px; padding: 16px; overflow-y: auto; border-right: 1px solid #ddd; background: #fafafa; }
+    #map { flex: 1; }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    form { display: grid; gap: 8px; margin-bottom: 16px; }
+    label { font-size: 12px; color: #555; display: grid; gap: 2px; }
+    input { padding: 7px 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+    button { padding: 8px; border: 0; border-radius: 6px; background: #1a73e8; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .total { font-size: 28px; font-weight: 700; margin: 4px 0; }
+    .muted { color: #666; font-size: 12px; }
+    .error { color: #b00020; background: #fde8eb; padding: 8px; border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+  </style>
+</head>
+<body>
+<aside>
+  <h1>Fuel route planner</h1>
+  <form id="trip">
+    <label>Start <input name="start" placeholder="Chicago, IL" required></label>
+    <label>Finish <input name="finish" placeholder="Dallas, TX" required></label>
+    <label>Starting fuel (0–1, 1 = full tank) <input name="start_fuel" type="number" min="0" max="1" step="0.05" value="1"></label>
+    <label>Reserve, never go below (0–0.5, 0.1 = 50 miles) <input name="reserve_fuel" type="number" min="0" max="0.5" step="0.05" value="0.1"></label>
+    <button type="submit">Plan the cheapest fuel stops</button>
+  </form>
+  <div id="result"></div>
+</aside>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const map = L.map("map").setView([39.5, -98.35], 4);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    attribution: "&copy; OpenStreetMap contributors | Routing: openrouteservice",
+  }).addTo(map);
+  let layer = null;
+
+  const form = document.getElementById("trip");
+  const result = document.getElementById("result");
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+  // Pre-fill from the URL (the API's map_url links here) and plan right away.
+  const params = new URLSearchParams(location.search);
+  for (const name of ["start", "finish", "start_fuel", "reserve_fuel"]) {
+    if (params.has(name)) form.elements[name].value = params.get(name);
+  }
+  if (params.has("start") && params.has("finish")) plan();
+
+  form.addEventListener("submit", (e) => { e.preventDefault(); plan(); });
+
+  async function plan() {
+    const query = new URLSearchParams(new FormData(form));
+    history.replaceState(null, "", "?" + query);
+    form.querySelector("button").disabled = true;
+    result.innerHTML = '<p class="muted">Planning…</p>';
+    try {
+      const res = await fetch("/api/route/?" + query, { headers: { Accept: "application/json" } });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || Object.values(data).flat().join(" "));
+      draw(data);
+    } catch (err) {
+      result.innerHTML = `<p class="error">${esc(err.message)}</p>`;
+    } finally {
+      form.querySelector("button").disabled = false;
+    }
+  }
+
+  function draw(data) {
+    if (layer) layer.remove();
+    layer = L.geoJSON(data.map, {
+      style: { color: "#1a73e8", weight: 4 },
+      pointToLayer: (f, latlng) => {
+        const p = f.properties;
+        if (p.kind === "fuel_stop") {
+          return L.marker(latlng, {
+            icon: L.divIcon({ className: "", html: `<div style="background:#e8710a;color:#fff;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px #0006">${p.stop}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }),
+          }).bindPopup(`<b>Stop ${p.stop}: ${esc(p.name)}</b><br>Mile ${p.mile}<br>$${p.price_per_gallon}/gal × ${p.gallons} gal = <b>$${p.cost}</b>`);
+        }
+        return L.circleMarker(latlng, { radius: 7, color: "#fff", weight: 2, fillColor: p.kind === "start" ? "#188038" : "#d93025", fillOpacity: 1 })
+          .bindPopup(`<b>${p.kind === "start" ? "Start" : "Finish"}</b>: ${esc(p.label)}`);
+      },
+    }).addTo(map);
+    map.fitBounds(layer.getBounds(), { padding: [30, 30] });
+
+    const s = data.summary;
+    const rows = data.fuel_stops.map((f) => `
+      <tr><td>${f.stop}</td>
+          <td>${esc(f.station.name)}<br><span class="muted">${esc(f.station.city)}, ${f.station.state} · mile ${f.mile}</span></td>
+          <td class="num">$${f.price_per_gallon.toFixed(3)}<br><span class="muted">${f.gallons} gal</span></td>
+          <td class="num"><b>$${Number(f.cost).toFixed(2)}</b></td></tr>`).join("");
+    result.innerHTML = `
+      <div class="muted">${esc(data.start.label)} → ${esc(data.finish.label)} · ${data.route.distance_miles} mi · ${data.route.duration_hours} h</div>
+      <div class="total">$${Number(s.total_fuel_cost).toFixed(2)}</div>
+      <div class="muted">spent at ${s.number_of_stops} stop(s) for ${s.gallons_purchased} gal</div>
+      ${s.trip_fuel_cost_estimate !== null ? `<div class="muted">≈ $${Number(s.trip_fuel_cost_estimate).toFixed(2)} for all ${s.total_gallons_used} gal burned : stops at their real prices + ${s.gallons_from_starting_tank} gal from the starting tank at ~$${s.starting_tank_price_estimate}/gal</div>` : ""}
+      ${rows ? `<table><tr><th>#</th><th>Station</th><th class="num">Price</th><th class="num">Cost</th></tr>${rows}</table>`
+             : '<p>No stop needed: the starting fuel covers the trip.</p>'}
+      <p class="muted">Answered in ${data.meta.elapsed_ms} ms · routing API calls: ${data.meta.routing_api_calls}
+        ${data.meta.route_from_cache ? "(route from cache)" : ""} · ${data.meta.stations_along_route} stations along the route</p>`;
+  }
+</script>
+</body>
+</html>

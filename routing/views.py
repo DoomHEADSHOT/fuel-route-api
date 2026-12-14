@@ -1,3 +1,72 @@
-from django.shortcuts import render
+from urllib.parse import urlencode
 
-# Create your views here.
+from django.shortcuts import render
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from routing.optimizer import NoFeasiblePlan
+from routing.ors import RoutingError
+from routing.serializers import TripRequestSerializer
+from routing.services import plan_trip
+
+
+@api_view(["GET"])
+def api_index(request):
+    """What this API offers, with a ready-to-use example."""
+    example = f"{reverse('trip-plan')}?{urlencode({'start': 'Chicago, IL', 'finish': 'Dallas, TX'})}"
+    return Response({
+        "endpoints": {
+            "plan_trip": {
+                "url": request.build_absolute_uri(reverse("trip-plan")),
+                "methods": ["GET", "POST"],
+                "parameters": {
+                    "start": "required. 'City, ST' (e.g. 'Chicago, IL') or 'lat,lng'",
+                    "finish": "required. Same format as start",
+                    "start_fuel": "optional. Tank at departure, 0 to 1 (default 1 = full)",
+                    "reserve_fuel": "optional. Never let the tank drop below this, 0 to 0.5 (default 0.1 = 50 miles)",
+                },
+                "example": request.build_absolute_uri(example),
+            },
+            "map": request.build_absolute_uri(reverse("trip-map")),
+        },
+        "vehicle": {"range_miles": 500, "miles_per_gallon": 10},
+    })
+
+
+class TripPlanView(APIView):
+    """
+    Cheapest fuel stops between two US locations.
+
+    GET /api/route/?start=Chicago, IL&finish=Dallas, TX[&start_fuel=1.0][&reserve_fuel=0.1]
+    (POST with the same fields as JSON also works.)
+    """
+
+    def get(self, request):
+        return self._handle(request.query_params)
+
+    def post(self, request):
+        return self._handle(request.data)
+
+    def _handle(self, data):
+        serializer = TripRequestSerializer(data=data)
+        serializer.is_valid(raise_exception=True)  # -> 400 with field errors
+        params = serializer.validated_data
+
+        try:
+            result = plan_trip(params["start"], params["finish"], params["start_fuel"], params["reserve_fuel"])
+        except NoFeasiblePlan as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except RoutingError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        query = urlencode({k: data[k] for k in ("start", "finish", "start_fuel", "reserve_fuel") if k in data})
+        result["map_url"] = self.request.build_absolute_uri(f"{reverse('trip-map')}?{query}")
+        return Response(result)
+
+
+def map_page(request):
+    """A small Leaflet page that calls the API above and draws the answer."""
+    return render(request, "routing/map.html")

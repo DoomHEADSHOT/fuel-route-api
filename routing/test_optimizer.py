@@ -89,6 +89,29 @@ def brute_force_cost(stations, route, tank, start_fuel):
     return best(0, start_fuel - first)
 
 
+class ReserveTests(SimpleTestCase):
+    def test_reserve_equals_a_smaller_tank(self):
+        stations = [S("A", 100, 3.5), S("B", 300, 2.9), S("C", 450, 3.8), S("D", 700, 3.0)]
+        with_reserve = plan_fuel_stops(stations, 900, reserve_miles=50)
+        smaller_tank = plan_fuel_stops(stations, 900, tank_range_miles=450, start_fuel_miles=450)
+        self.assertAlmostEqual(with_reserve.total_cost, smaller_tank.total_cost)
+        self.assertEqual([s.station.name for s in with_reserve.stops], [s.station.name for s in smaller_tank.stops])
+
+    def test_never_drops_below_reserve(self):
+        stations = [S("A", 100, 3.5), S("B", 300, 2.9), S("C", 450, 3.8), S("D", 700, 3.0)]
+        plan = plan_fuel_stops(stations, 900, reserve_miles=50)
+        self.assertTrue(all(s.fuel_on_arrival_gallons >= 5 - 1e-9 for s in plan.stops))
+        # Arrives with the reserve still in the tank: bought = used - (start - reserve).
+        self.assertAlmostEqual(plan.gallons_purchased, 90 - (50 - 5))
+
+    def test_reserve_can_make_a_trip_impossible(self):
+        # A 480-mile gap is fine with a full 500-mile tank, not with a 50-mile reserve.
+        stations = [S("A", 10, 3.0), S("B", 490, 3.0)]
+        plan_fuel_stops(stations, 600)
+        with self.assertRaises(NoFeasiblePlan):
+            plan_fuel_stops(stations, 600, reserve_miles=50)
+
+
 class MatchesBruteForceTests(SimpleTestCase):
     def test_random_trips(self):
         rng = random.Random(42)
