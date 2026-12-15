@@ -186,5 +186,6 @@ def _geojson(start: Location, finish: Location, route: Route, stops: list[dict])
             s["station"]["lat"], s["station"]["lng"], kind="fuel_stop", stop=s["stop"],
             name=s["station"]["name"], price_per_gallon=s["price_per_gallon"],
             gallons=s["gallons"], cost=str(s["cost"]), mile=s["mile"],
+            fuel_on_arrival_gallons=s["fuel_on_arrival_gallons"],
         ))
     return {"type": "FeatureCollection", "features": features}

@@ -22,6 +22,13 @@
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
     th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
     td.num, th.num { text-align: right; white-space: nowrap; }
+    /* Tank bar: red = fuel on arrival, blue = fuel bought here, grey = empty space */
+    .tank { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #e3e3e3; margin-top: 4px; min-width: 120px; }
+    .tank .have { background: #d93025; }
+    .tank .buy { background: #1a73e8; }
+    .fuel-line { font-size: 12px; margin-top: 2px; }
+    .fuel-line .have-t { color: #d93025; font-weight: 600; }
+    .fuel-line .buy-t { color: #1a73e8; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -49,6 +56,13 @@
 
   const form = document.getElementById("trip");
   const result = document.getElementById("result");
+  // Tank bar like FuelSeek's: what's in the tank on arrival (red) + what we buy (blue).
+  function tankBar(arrival, bought, tank) {
+    const pct = (g) => Math.max(0, Math.min(100, (g / tank) * 100)).toFixed(1) + "%";
+    return `<div class="tank" title="${arrival} gal on arrival + ${bought} gal bought (tank ${tank} gal)">
+              <div class="have" style="width:${pct(arrival)}"></div><div class="buy" style="width:${pct(bought)}"></div></div>
+            <div class="fuel-line"><span class="have-t">${arrival} gal</span> on arrival · <span class="buy-t">+${bought} gal</span> bought</div>`;
+  }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 
   // Pre-fill from the URL (the API's map_url links here) and plan right away.
@@ -77,7 +91,9 @@
     }
   }
 
+  let tankGallons = 50;
   function draw(data) {
+    tankGallons = data.vehicle.range_miles / data.vehicle.miles_per_gallon;
     if (layer) layer.remove();
     layer = L.geoJSON(data.map, {
       style: { color: "#1a73e8", weight: 4 },
@@ -86,7 +102,9 @@
         if (p.kind === "fuel_stop") {
           return L.marker(latlng, {
             icon: L.divIcon({ className: "", html: `<div style="background:#e8710a;color:#fff;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px #0006">${p.stop}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }),
-          }).bindPopup(`<b>Stop ${p.stop}: ${esc(p.name)}</b><br>Mile ${p.mile}<br>$${p.price_per_gallon}/gal × ${p.gallons} gal = <b>$${p.cost}</b>`);
+          }).bindPopup(`<b>Stop ${p.stop}: ${esc(p.name)}</b><br>Mile ${p.mile} · $${p.price_per_gallon}/gal
+              ${tankBar(p.fuel_on_arrival_gallons, p.gallons, tankGallons)}
+              Cost: <b>$${Number(p.cost).toFixed(2)}</b>`);
         }
         return L.circleMarker(latlng, { radius: 7, color: "#fff", weight: 2, fillColor: p.kind === "start" ? "#188038" : "#d93025", fillOpacity: 1 })
           .bindPopup(`<b>${p.kind === "start" ? "Start" : "Finish"}</b>: ${esc(p.label)}`);
@@ -97,14 +115,15 @@
     const s = data.summary;
     const rows = data.fuel_stops.map((f) => `
       <tr><td>${f.stop}</td>
-          <td>${esc(f.station.name)}<br><span class="muted">${esc(f.station.city)}, ${f.station.state} · mile ${f.mile}</span></td>
+          <td>${esc(f.station.name)}<br><span class="muted">${esc(f.station.city)}, ${f.station.state} · mile ${f.mile}</span>
+              ${tankBar(f.fuel_on_arrival_gallons, f.gallons, tankGallons)}</td>
           <td class="num">$${f.price_per_gallon.toFixed(3)}<br><span class="muted">${f.gallons} gal</span></td>
           <td class="num"><b>$${Number(f.cost).toFixed(2)}</b></td></tr>`).join("");
     result.innerHTML = `
       <div class="muted">${esc(data.start.label)} → ${esc(data.finish.label)} · ${data.route.distance_miles} mi · ${data.route.duration_hours} h</div>
       <div class="total">$${Number(s.total_fuel_cost).toFixed(2)}</div>
       <div class="muted">spent at ${s.number_of_stops} stop(s) for ${s.gallons_purchased} gal</div>
-      ${s.trip_fuel_cost_estimate !== null ? `<div class="muted">≈ $${Number(s.trip_fuel_cost_estimate).toFixed(2)} for all ${s.total_gallons_used} gal burned : stops at their real prices + ${s.gallons_from_starting_tank} gal from the starting tank at ~$${s.starting_tank_price_estimate}/gal</div>` : ""}
+      ${s.trip_fuel_cost_estimate !== null ? `<div class="muted">≈ $${Number(s.trip_fuel_cost_estimate).toFixed(2)} for all ${s.total_gallons_used} gal burned: stops at their real prices + ${s.gallons_from_starting_tank} gal from the starting tank at ~$${s.starting_tank_price_estimate}/gal</div>` : ""}
       ${rows ? `<table><tr><th>#</th><th>Station</th><th class="num">Price</th><th class="num">Cost</th></tr>${rows}</table>`
              : '<p>No stop needed: the starting fuel covers the trip.</p>'}
       <p class="muted">Answered in ${data.meta.elapsed_ms} ms · routing API calls: ${data.meta.routing_api_calls}
