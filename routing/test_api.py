@@ -146,3 +146,10 @@ class TripPlanApiTests(TestCase):
         self.assertEqual(body["planning"]["stop_cost"], 5)
         self.assertEqual(self.get().json()["planning"]["stop_cost"], 0)  # default: cheapest fuel
         self.assertEqual(self.get(stop_cost=-1).status_code, 400)
+
+    def test_warm_up_builds_the_indexes(self):
+        from routing.services import warm_up
+        get_station_index.cache_clear()
+        warm_up()
+        self.assertEqual(get_station_index.cache_info().currsize, 1)
+        self.assertEqual(len(get_station_index().stations), 3)

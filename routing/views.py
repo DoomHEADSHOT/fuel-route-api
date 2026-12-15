@@ -1,3 +1,4 @@
+import time
 from urllib.parse import urlencode
 
 from django.shortcuts import render
@@ -56,6 +57,7 @@ class TripPlanView(GenericAPIView):
         return self._handle(request.data)
 
     def _handle(self, data):
+        started = time.perf_counter()
         serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)  # -> 400 with field errors
         params = serializer.validated_data
@@ -68,6 +70,8 @@ class TripPlanView(GenericAPIView):
         except RoutingError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
+        # Whole request time: input parsing + route + stations + optimizer + response shaping.
+        result["meta"]["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 1)
         query = urlencode({k: data[k] for k in ("start", "finish", "start_fuel", "reserve_fuel", "stop_cost")
                            if data.get(k) is not None})
         result["map_url"] = self.request.build_absolute_uri(f"{reverse('trip-map')}?{query}")

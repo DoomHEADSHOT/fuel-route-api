@@ -6,6 +6,7 @@ which keeps answers correct when parameters (start_fuel) or station data change.
 """
 
 import hashlib
+import logging
 import time
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
@@ -18,6 +19,9 @@ from routing.corridor import cumulative_miles, get_station_index, resample
 from routing.locations import Location
 from routing.optimizer import FuelPlan, plan_fuel_stops
 from routing.ors import Route, get_routing_client
+from stations.geocoding import geocode_city
+
+logger = logging.getLogger(__name__)
 
 TANK_RANGE_MILES = 500.0
 MPG = 10.0
@@ -29,6 +33,19 @@ MAP_POINT_SPACING_MILES = 1.0        # enough detail to draw a country-scale map
 class RouteLookup:
     route: Route
     from_cache: bool
+
+
+def warm_up() -> None:
+    """Build the in-memory indexes when the server starts, not on the first request
+    (city lookup from ~42k ZIP codes ~0.9 s, station KD-tree ~50 ms)."""
+    started = time.perf_counter()
+    try:
+        geocode_city("Dallas", "TX")
+        stations = len(get_station_index().stations)
+    except Exception:  # e.g. database not migrated yet: requests will build it lazily
+        logger.warning("Warm-up skipped; indexes will be built on the first request", exc_info=True)
+        return
+    logger.info("Warm-up done: %d stations in memory (%.0f ms)", stations, (time.perf_counter() - started) * 1000)
 
 
 def get_route(start: Location, finish: Location) -> RouteLookup:
