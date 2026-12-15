@@ -4,7 +4,7 @@ from routing.locations import LocationError, parse_location
 
 
 class TripRequestSerializer(serializers.Serializer):
-    """Validates the query: ?start=Chicago, IL&finish=Dallas, TX&start_fuel=1.0&reserve_fuel=0.1&stop_cost=20"""
+    """Validates the query: ?start=Chicago, IL&finish=Dallas, TX&start_fuel=1.0&reserve_fuel=0.1&stop_cost=0"""
 
     start = serializers.CharField(max_length=200)
     finish = serializers.CharField(max_length=200)
@@ -18,8 +18,9 @@ class TripRequestSerializer(serializers.Serializer):
         help_text="Never let the tank drop below this fraction (0.1 = 50 miles).",
     )
     stop_cost = serializers.FloatField(
-        required=False, allow_null=True, default=20.0, min_value=0.0, max_value=500.0,
-        help_text="Dollar value of one fuel stop (~15 min of truck + driver). 0 = cheapest fuel only.",
+        required=False, allow_null=True, default=0.0, min_value=0.0, max_value=500.0,
+        help_text="Dollar penalty per stop: skips stops that save less than this. 0 = cheapest fuel only; "
+                  "~20 = value of ~15 min of truck + driver time.",
     )
 
     def validate(self, attrs):

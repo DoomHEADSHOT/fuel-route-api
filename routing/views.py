@@ -27,7 +27,7 @@ def api_index(request):
                     "finish": "required. Same format as start",
                     "start_fuel": "optional. Tank at departure, 0 to 1 (default 1 = full)",
                     "reserve_fuel": "optional. Never let the tank drop below this, 0 to 0.5 (default 0.1 = 50 miles)",
-                    "stop_cost": "optional. Dollar value of one stop, 0 to 500 (default 20). 0 = cheapest fuel only",
+                    "stop_cost": "optional. Dollar penalty per stop, 0 to 500 (default 0 = cheapest fuel only). E.g. 5 skips top-ups that save less than $5",
                 },
                 "example": request.build_absolute_uri(example),
             },
@@ -41,7 +41,7 @@ class TripPlanView(GenericAPIView):
     """
     Cheapest fuel stops between two US locations.
 
-    GET /api/route/?start=Chicago, IL&finish=Dallas, TX[&start_fuel=1.0][&reserve_fuel=0.1][&stop_cost=20]
+    GET /api/route/?start=Chicago, IL&finish=Dallas, TX[&start_fuel=1.0][&reserve_fuel=0.1][&stop_cost=0]
     (POST with the same fields as JSON also works.)
     """
 

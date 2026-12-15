@@ -50,7 +50,7 @@ def get_route(start: Location, finish: Location) -> RouteLookup:
 
 
 def plan_trip(start: Location, finish: Location, start_fuel: float = 1.0, reserve_fuel: float = 0.1,
-              stop_cost: float = 20.0) -> dict:
+              stop_cost: float = 0.0) -> dict:
     started = time.perf_counter()
     lookup = get_route(start, finish)
     route = lookup.route

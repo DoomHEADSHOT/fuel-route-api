@@ -2,6 +2,7 @@
 
     python manage.py try_route "Chicago, IL" "Dallas, TX"
     python manage.py try_route "Chicago, IL" "Dallas, TX" --save data/sample_routes/chicago_dallas.json
+    python manage.py try_route "Chicago, IL" "Dallas, TX" --plan --stop-cost 5   # skip tiny top-ups
 """
 
 import json
@@ -27,6 +28,10 @@ class Command(BaseCommand):
         parser.add_argument("--plan", action="store_true", help="Also compute the cheapest fuel stops")
         parser.add_argument("--start-fuel", type=float, default=1.0,
                             help="Starting tank as a fraction, 1.0 = full (default)")
+        parser.add_argument("--reserve-fuel", type=float, default=0.1,
+                            help="Never let the tank drop below this fraction (default 0.1, like the API)")
+        parser.add_argument("--stop-cost", type=float, default=0.0,
+                            help="Dollar penalty per stop (default 0 = cheapest fuel, like the API)")
 
     def handle(self, *args, **options):
         try:
@@ -86,12 +91,20 @@ class Command(BaseCommand):
         if options["plan"]:
             started = time.perf_counter()
             try:
-                plan = plan_fuel_stops(found, route.distance_miles, start_fuel_miles=500 * options["start_fuel"])
+                plan = plan_fuel_stops(
+                    found, route.distance_miles,
+                    start_fuel_miles=500 * options["start_fuel"],
+                    reserve_miles=500 * options["reserve_fuel"],
+                    stop_cost=options["stop_cost"],
+                )
             except NoFeasiblePlan as exc:
                 raise CommandError(str(exc)) from exc
             elapsed_ms = (time.perf_counter() - started) * 1000
 
-            self.stdout.write(f"\nFuel plan (start with {options['start_fuel']:.0%} tank, computed in {elapsed_ms:.2f} ms):")
+            self.stdout.write(
+                f"\nFuel plan (start {options['start_fuel']:.0%} tank, reserve {options['reserve_fuel']:.0%}, "
+                f"stop cost ${options['stop_cost']:g}, computed in {elapsed_ms:.2f} ms):"
+            )
             if not plan.stops:
                 self.stdout.write("  No stop needed: the starting fuel covers the whole trip.")
             for stop in plan.stops:
