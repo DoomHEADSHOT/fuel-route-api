@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from django.test import SimpleTestCase
 
-from routing.optimizer import NoFeasiblePlan, plan_fuel_stops
+from routing.optimizer import NoFeasiblePlan, _dp_plan, _greedy_plan, plan_fuel_stops
 
 
 @dataclass(frozen=True)
@@ -66,9 +66,10 @@ class EdgeCaseTests(SimpleTestCase):
         self.assertEqual([s.station.name for s in plan.stops], ["A"])
 
 
-def brute_force_cost(stations, route, tank, start_fuel):
+def brute_force_cost(stations, route, tank, start_fuel, stop_cost=0.0):
     """Slow but obviously correct: try every whole-mile amount at every station.
-    With whole-mile inputs an optimal plan buys whole miles, so this is exact."""
+    With whole-mile inputs an optimal plan buys whole miles, so this is exact.
+    Returns fuel cost + stop_cost per station where something is bought."""
     stations = sorted(stations, key=lambda s: s.mile)
     miles = [s.mile for s in stations] + [route]
 
@@ -80,7 +81,8 @@ def brute_force_cost(stations, route, tank, start_fuel):
         for buy in range(0, tank - fuel + 1):
             left = fuel + buy - (miles[i + 1] - miles[i])
             if left >= 0:
-                options.append(buy / 10 * stations[i].price + best(i + 1, left))
+                stop = stop_cost if buy > 0 else 0.0
+                options.append(buy / 10 * stations[i].price + stop + best(i + 1, left))
         return min(options, default=float("inf"))
 
     first = miles[0]
@@ -110,6 +112,60 @@ class ReserveTests(SimpleTestCase):
         plan_fuel_stops(stations, 600)
         with self.assertRaises(NoFeasiblePlan):
             plan_fuel_stops(stations, 600, reserve_miles=50)
+
+
+class StopCostTests(SimpleTestCase):
+    def test_no_tiny_top_ups_at_stations_next_to_each_other(self):
+        # The real-world bug: after filling up, every slightly pricier station passed
+        # gets a 0.1-gallon top-off because, with free stops, that is "optimal".
+        stations = [S("cheap", 100, 2.80), S("next door", 105, 2.85), S("across", 106, 2.86),
+                    S("later", 400, 2.90), S("near end", 700, 2.95)]
+        free = plan_fuel_stops(stations, 900)
+        self.assertTrue(any(s.gallons < 1 for s in free.stops))  # shows the problem
+        paid = plan_fuel_stops(stations, 900, stop_cost=20)
+        self.assertTrue(all(s.gallons >= 1 for s in paid.stops))
+        self.assertLess(len(paid.stops), len(free.stops))
+
+    def test_dp_equals_greedy_when_stops_are_free(self):
+        rng = random.Random(7)
+        for trial in range(300):
+            route = rng.randint(50, 1500)
+            stations = sorted((S(str(k), rng.randint(0, route), round(rng.uniform(2.5, 4.5), 3))
+                               for k in range(rng.randint(1, 30))), key=lambda s: s.mile)
+            start = rng.randint(0, 500)
+            try:
+                greedy = _greedy_plan(stations, route, 500, start, 10, 0)
+            except NoFeasiblePlan:
+                continue
+            dp = _dp_plan(stations, route, 500, start, 10, 0, 0.0)
+            with self.subTest(trial=trial):
+                self.assertAlmostEqual(sum(s.cost for s in dp), sum(s.cost for s in greedy), places=6)
+
+    def test_matches_brute_force_with_a_stop_cost(self):
+        rng = random.Random(11)
+        for trial in range(300):
+            tank = rng.randint(5, 15)
+            route = rng.randint(5, 45)
+            stations = [S(str(k), rng.randint(0, route), round(rng.uniform(2.5, 4.5), 2))
+                        for k in range(rng.randint(0, 7))]
+            start = rng.randint(0, tank)
+            stop_cost = rng.choice([0.05, 0.2, 1.0])
+            expected = brute_force_cost(stations, route, tank, start, stop_cost)
+            with self.subTest(trial=trial):
+                if expected == float("inf"):
+                    with self.assertRaises(NoFeasiblePlan):
+                        plan_fuel_stops(stations, route, tank_range_miles=tank, start_fuel_miles=start,
+                                        stop_cost=stop_cost)
+                else:
+                    plan = plan_fuel_stops(stations, route, tank_range_miles=tank, start_fuel_miles=start,
+                                           stop_cost=stop_cost)
+                    got = plan.total_cost + stop_cost * len(plan.stops)
+                    self.assertAlmostEqual(got, expected, places=6)
+
+    def test_reserve_and_stop_cost_together(self):
+        stations = [S("A", 100, 3.5), S("B", 300, 2.9), S("C", 450, 3.8), S("D", 700, 3.0)]
+        plan = plan_fuel_stops(stations, 900, reserve_miles=50, stop_cost=20)
+        self.assertTrue(all(s.fuel_on_arrival_gallons >= 5 - 1e-9 for s in plan.stops))
 
 
 class MatchesBruteForceTests(SimpleTestCase):

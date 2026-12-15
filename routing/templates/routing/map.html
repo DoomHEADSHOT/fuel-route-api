@@ -39,6 +39,7 @@
     <label>Finish <input name="finish" placeholder="Dallas, TX" required></label>
     <label>Starting fuel (0–1, 1 = full tank) <input name="start_fuel" type="number" min="0" max="1" step="0.05" value="1"></label>
     <label>Reserve, never go below (0–0.5, 0.1 = 50 miles) <input name="reserve_fuel" type="number" min="0" max="0.5" step="0.05" value="0.1"></label>
+    <label>Cost of one stop in $ (time + driver; 0 = cheapest fuel only) <input name="stop_cost" type="number" min="0" max="500" step="5" value="20"></label>
     <button type="submit">Plan the cheapest fuel stops</button>
   </form>
   <div id="result"></div>
@@ -67,7 +68,7 @@
 
   // Pre-fill from the URL (the API's map_url links here) and plan right away.
   const params = new URLSearchParams(location.search);
-  for (const name of ["start", "finish", "start_fuel", "reserve_fuel"]) {
+  for (const name of ["start", "finish", "start_fuel", "reserve_fuel", "stop_cost"]) {
     if (params.has(name)) form.elements[name].value = params.get(name);
   }
   if (params.has("start") && params.has("finish")) plan();

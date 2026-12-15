@@ -49,7 +49,8 @@ def get_route(start: Location, finish: Location) -> RouteLookup:
     return RouteLookup(route, False)
 
 
-def plan_trip(start: Location, finish: Location, start_fuel: float = 1.0, reserve_fuel: float = 0.1) -> dict:
+def plan_trip(start: Location, finish: Location, start_fuel: float = 1.0, reserve_fuel: float = 0.1,
+              stop_cost: float = 20.0) -> dict:
     started = time.perf_counter()
     lookup = get_route(start, finish)
     route = lookup.route
@@ -60,9 +61,15 @@ def plan_trip(start: Location, finish: Location, start_fuel: float = 1.0, reserv
         tank_range_miles=TANK_RANGE_MILES, mpg=MPG,
         start_fuel_miles=start_fuel * TANK_RANGE_MILES,
         reserve_miles=reserve_fuel * TANK_RANGE_MILES,
+        stop_cost=stop_cost,
     )
 
     response = build_response(start, finish, route, plan, reserve_fuel, average_route_price(stations))
+    response["planning"] = {
+        "objective": "minimise fuel cost + stop_cost for each stop",
+        "stop_cost": stop_cost,
+        "reserve_gallons": response["vehicle"]["reserve_gallons"],
+    }
     response["meta"] = {
         "routing_api_calls": 0 if lookup.from_cache else 1,
         "route_from_cache": lookup.from_cache,

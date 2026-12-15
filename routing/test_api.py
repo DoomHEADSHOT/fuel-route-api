@@ -140,3 +140,9 @@ class TripPlanApiTests(TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertAlmostEqual(res.json()["vehicle"]["start_fuel_gallons"], 50.0)
         self.assertAlmostEqual(res.json()["vehicle"]["reserve_gallons"], 5.0)
+
+    def test_stop_cost_parameter(self):
+        body = self.get(stop_cost=0).json()
+        self.assertEqual(body["planning"]["stop_cost"], 0)
+        self.assertEqual(self.get().json()["planning"]["stop_cost"], 20)  # default
+        self.assertEqual(self.get(stop_cost=-1).status_code, 400)

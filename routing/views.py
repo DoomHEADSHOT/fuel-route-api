@@ -27,6 +27,7 @@ def api_index(request):
                     "finish": "required. Same format as start",
                     "start_fuel": "optional. Tank at departure, 0 to 1 (default 1 = full)",
                     "reserve_fuel": "optional. Never let the tank drop below this, 0 to 0.5 (default 0.1 = 50 miles)",
+                    "stop_cost": "optional. Dollar value of one stop, 0 to 500 (default 20). 0 = cheapest fuel only",
                 },
                 "example": request.build_absolute_uri(example),
             },
@@ -40,7 +41,7 @@ class TripPlanView(GenericAPIView):
     """
     Cheapest fuel stops between two US locations.
 
-    GET /api/route/?start=Chicago, IL&finish=Dallas, TX[&start_fuel=1.0][&reserve_fuel=0.1]
+    GET /api/route/?start=Chicago, IL&finish=Dallas, TX[&start_fuel=1.0][&reserve_fuel=0.1][&stop_cost=20]
     (POST with the same fields as JSON also works.)
     """
 
@@ -60,13 +61,15 @@ class TripPlanView(GenericAPIView):
         params = serializer.validated_data
 
         try:
-            result = plan_trip(params["start"], params["finish"], params["start_fuel"], params["reserve_fuel"])
+            result = plan_trip(params["start"], params["finish"], params["start_fuel"],
+                               params["reserve_fuel"], params["stop_cost"])
         except NoFeasiblePlan as exc:
             return Response({"error": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
         except RoutingError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        query = urlencode({k: data[k] for k in ("start", "finish", "start_fuel", "reserve_fuel") if k in data})
+        query = urlencode({k: data[k] for k in ("start", "finish", "start_fuel", "reserve_fuel", "stop_cost")
+                           if data.get(k) is not None})
         result["map_url"] = self.request.build_absolute_uri(f"{reverse('trip-map')}?{query}")
         return Response(result)
 
