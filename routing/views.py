@@ -4,8 +4,8 @@ from django.shortcuts import render
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.decorators import api_view
+from rest_framework.generics import GenericAPIView
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from routing.optimizer import NoFeasiblePlan
 from routing.ors import RoutingError
@@ -36,13 +36,17 @@ def api_index(request):
     })
 
 
-class TripPlanView(APIView):
+class TripPlanView(GenericAPIView):
     """
     Cheapest fuel stops between two US locations.
 
     GET /api/route/?start=Chicago, IL&finish=Dallas, TX[&start_fuel=1.0][&reserve_fuel=0.1]
     (POST with the same fields as JSON also works.)
     """
+
+    # Declaring the serializer lets DRF's browsable API draw a real form (one input per
+    # field) instead of a raw JSON text box, and documents the inputs in one place.
+    serializer_class = TripRequestSerializer
 
     def get(self, request):
         return self._handle(request.query_params)
@@ -51,7 +55,7 @@ class TripPlanView(APIView):
         return self._handle(request.data)
 
     def _handle(self, data):
-        serializer = TripRequestSerializer(data=data)
+        serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)  # -> 400 with field errors
         params = serializer.validated_data
 

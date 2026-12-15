@@ -22,6 +22,16 @@ class ParseLocationTests(SimpleTestCase):
         loc = parse_location(" 41.8781 , -87.6298 ")
         self.assertEqual((loc.lat, loc.lng), (41.8781, -87.6298))
 
+    def test_forgiving_formats(self):
+        for text in ["Dallas, TX", "Dallas TX", "dallas,tx", " Dallas ,  tx "]:
+            with self.subTest(text=text):
+                self.assertEqual(parse_location(text).label, "Dallas, TX")
+        for text in ["Washington, DC", "Washington. DC ", "Washington, D.C.", "washington dc"]:
+            with self.subTest(text=text):
+                self.assertEqual(parse_location(text).label, "Washington, DC")
+        self.assertEqual(parse_location("New York NY").label, "New York, NY")
+        self.assertEqual(parse_location("St. Louis, MO").label, "St. Louis, MO")
+
     def test_rejects_bad_input(self):
         for text in ["", "Chicago", "Chicago, XX", "Atlantis, TX", "48.85,2.35", "Honolulu, HI"]:
             with self.subTest(text=text), self.assertRaises(LocationError):

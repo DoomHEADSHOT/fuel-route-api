@@ -14,6 +14,8 @@ LAT_RANGE = (24.3, 49.5)
 LNG_RANGE = (-125.0, -66.8)
 
 COORDINATES = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
+# "<city><separator><2-letter state>", separator = comma, period, semicolon or spaces.
+CITY_STATE = re.compile(r"^\s*(.+?)[\s,.;]+([A-Za-z]{2})\.?\s*$")
 
 
 class LocationError(ValueError):
@@ -37,9 +39,12 @@ def parse_location(text: str) -> Location:
         _check_in_usa(lat, lng, text)
         return Location(label=f"{lat:.5f},{lng:.5f}", lat=lat, lng=lng)
 
-    city, sep, state = text.rpartition(",")
-    city, state = city.strip(), state.strip().upper()
-    if not sep or not city or state not in US_STATES:
+    # Be forgiving with what people type: "Dallas, TX", "Dallas TX", "dallas,tx",
+    # "Washington, D.C.", "Washington. DC " all mean the same place.
+    cleaned = re.sub(r"\bD\.\s*C\.?", "DC", text, flags=re.IGNORECASE)
+    m = CITY_STATE.match(cleaned)
+    city, state = (m.group(1).strip(" ,.;"), m.group(2).upper()) if m else ("", "")
+    if not city or state not in US_STATES:
         raise LocationError(
             f"Could not understand '{text}'. Use 'City, ST' (e.g. 'Dallas, TX') or 'lat,lng'."
         )

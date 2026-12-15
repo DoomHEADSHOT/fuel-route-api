@@ -8,16 +8,20 @@ class TripRequestSerializer(serializers.Serializer):
 
     start = serializers.CharField(max_length=200)
     finish = serializers.CharField(max_length=200)
+    # allow_null: clients often send null to mean "use the default"; validate() swaps it in.
     start_fuel = serializers.FloatField(
-        required=False, default=1.0, min_value=0.0, max_value=1.0,
+        required=False, allow_null=True, default=1.0, min_value=0.0, max_value=1.0,
         help_text="Fuel in the tank at departure, as a fraction (1.0 = full).",
     )
     reserve_fuel = serializers.FloatField(
-        required=False, default=0.1, min_value=0.0, max_value=0.5,
+        required=False, allow_null=True, default=0.1, min_value=0.0, max_value=0.5,
         help_text="Never let the tank drop below this fraction (0.1 = 50 miles).",
     )
 
     def validate(self, attrs):
+        for name in ("start_fuel", "reserve_fuel"):
+            if attrs.get(name) is None:
+                attrs[name] = self.fields[name].default
         if attrs["start_fuel"] < attrs["reserve_fuel"]:
             raise serializers.ValidationError(
                 {"start_fuel": "Starting fuel must be at least the reserve_fuel."}

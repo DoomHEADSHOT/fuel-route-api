@@ -126,3 +126,17 @@ class TripPlanApiTests(TestCase):
         res = self.client.get("/api/", HTTP_ACCEPT="application/json")
         self.assertEqual(res.status_code, 200)
         self.assertIn("/api/route/?start=Chicago", res.json()["endpoints"]["plan_trip"]["example"])
+
+    def test_browsable_api_shows_a_form_with_one_input_per_field(self):
+        res = self.client.get("/api/route/?start=Dallas,%20TX&finish=Omaha,%20NE", HTTP_ACCEPT="text/html")
+        self.assertEqual(res.status_code, 200)
+        for field in ("start", "finish", "start_fuel", "reserve_fuel"):
+            self.assertContains(res, f'name="{field}"')
+
+    def test_null_numbers_mean_defaults(self):
+        res = self.client.post("/api/route/", {
+            "start": "Dallas, TX", "finish": "Omaha. NE ", "start_fuel": None, "reserve_fuel": None,
+        }, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertAlmostEqual(res.json()["vehicle"]["start_fuel_gallons"], 50.0)
+        self.assertAlmostEqual(res.json()["vehicle"]["reserve_gallons"], 5.0)
